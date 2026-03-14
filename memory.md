@@ -314,6 +314,17 @@ Core methods: `to(type)`, `pow(exp)`, `mean(axis)`, `rsqrt()`, `sin()`, `cos()`,
 **Problem:** `ov::opset13::Assign` requires `#include <openvino/opsets/opset13.hpp>`. The generic `<openvino/op/ops.hpp>` does not include opset13.
 *[2026-03-15]*
 
+### P18: Triple Dispatch — Outer Allowlist in safetensors_modeling.cpp
+**Problem:** Beyond the two dispatch systems (ModelBuilder + safetensors if/else chain), there is a THIRD gate: the outer routing function in safetensors_modeling.cpp (~line 994) has a hardcoded allowlist of model_types that can use the modeling API path. Models NOT in this list fall through to legacy or error — even if the inner dispatch branch exists.
+**Fix:** Must add `model_type == "new_model"` to the outer if-condition, AND add the inner dispatch branch.
+*[2026-03-15]*
+
+### P19: Verify Weight Shapes from Safetensors, Not Python
+**Problem:** Phase 1 analysis documented q_norm/k_norm weights as [4096] based on Python `MiniCPMRMSNorm(hidden_size)`. Actual safetensors data showed [128] (head_dim). The model code likely uses a different constructor than what the analysis assumed.
+**Symptom:** Shape mismatch error at graph validation: `Multiply [?,?,4096] * Convert [128]`.
+**Rule:** Always verify weight shapes from the actual .safetensors file header (8-byte little-endian header_size, then JSON header), not from Python source code annotations.
+*[2026-03-15]*
+
 ---
 
 ## Reference Model Notes
@@ -348,7 +359,7 @@ Core methods: `to(type)`, `pow(exp)`, `mean(axis)`, `rsqrt()`, `sin()`, `cos()`,
 
 | Model | Docs | Status | Notes |
 |-------|------|--------|-------|
-| minicpm_sala | docs/minicpm-sala/ | Phase 3 complete (2026-03-15) | 9.5B hybrid: 8 sparse + 24 linear. Builds clean. Dispatched via safetensors_modeling.cpp only (no ModelBuilder — ModelConfig lacks model_dir). Config parsed from JSON via from_json_file(). |
+| minicpm_sala | docs/minicpm-sala/ | Phase 4 complete (2026-03-15) | 9.5B hybrid: 8 sparse + 24 linear. FP32 + INT4 semantic tests pass on GPU. 5.3 tok/s FP32, 15.5 tok/s INT4. Bugs fixed: triple dispatch allowlist (P18), QK norm weight shape [128] not [4096] (P19). |
 
 ---
 

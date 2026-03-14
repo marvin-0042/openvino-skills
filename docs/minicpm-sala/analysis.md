@@ -150,9 +150,9 @@ model.layers.N.self_attn.o_gate.weight    [4096, 4096]     ← output gate (sigm
 #### Lightning Attention — Layers 1-8, 10-15, 18-21, 23-28
 ```
 model.layers.N.self_attn.q_proj.weight    [4096, 4096]     (32 heads * 128 dim)
-model.layers.N.self_attn.q_norm.weight    [4096]            ← per-head RMSNorm on Q
+model.layers.N.self_attn.q_norm.weight    [128]             ← per-head RMSNorm on Q [CORRECTED: was [4096]]
 model.layers.N.self_attn.k_proj.weight    [4096, 4096]     (32 KV heads * 128 dim — MHA!)
-model.layers.N.self_attn.k_norm.weight    [4096]            ← per-head RMSNorm on K
+model.layers.N.self_attn.k_norm.weight    [128]             ← per-head RMSNorm on K [CORRECTED: was [4096]]
 model.layers.N.self_attn.v_proj.weight    [4096, 4096]     (32 KV heads * 128 dim — MHA!)
 model.layers.N.self_attn.o_proj.weight    [4096, 4096]
 model.layers.N.self_attn.o_norm.weight    [4096]            ← RMSNorm on output (before gate)
