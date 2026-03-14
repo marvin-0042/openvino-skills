@@ -65,6 +65,42 @@ Both FP32 and INT4 produce coherent `<think>` reasoning about the same prompt. T
 
 ---
 
+## Phase 5: E2E Test Results
+
+### Test a — FP32, no quantization, GPU
+**Status: PASS**
+- Prompt: "The capital of France is"
+- Output: `<think> We are given a straightforward question: "The capital of France is"`
+- TTFT: 479 ms, TPOT: 189 ms/token, Throughput: 5.3 tok/s
+
+### Test b — INT4 asymmetric (group_size=128), GPU
+**Status: PASS**
+- Prompt: "The capital of France is"
+- Output: `<think> We are given a simple question: "The capital of France is" This is`
+- TTFT: 350 ms, TPOT: 64 ms/token, Throughput: 15.5 tok/s
+
+### Test c — INT4 symmetric (group_size=128), GPU
+**Status: PASS**
+- Prompt: "The capital of France is"
+- Output: `<think> We are given a straightforward question: "The capital of France is" This is`
+- TTFT: 318 ms, TPOT: 61 ms/token, Throughput: 16.4 tok/s
+
+### Test d — Zero-copy / mmap mode
+**Status: PASS** — All tests above used `OV_GENAI_USE_ZERO_COPY=1`. Confirmed: `[Safetensors Zero-Copy] Mapped 395 tensors (no memory copy)`.
+
+### Test e — GPU execution
+**Status: PASS** — All tests above ran on GPU device.
+
+### Performance Summary
+
+| Mode | TTFT (ms) | TPOT (ms/tok) | Throughput (tok/s) | Quant Coverage |
+|------|-----------|---------------|-------------------|----------------|
+| FP32 | 479 | 189 | 5.3 | 0% |
+| INT4_ASYM | 350 | 64 | 15.5 | 65.3% |
+| INT4_SYM | 318 | 61 | 16.4 | 65.3% |
+
+---
+
 ## Environment
 
 ```
@@ -72,4 +108,5 @@ Device: GPU (Intel)
 OV_GENAI_USE_MODELING_API=1
 OV_GENAI_USE_ZERO_COPY=1
 Build: RelWithDebInfo
+Model: MiniCPM-SALA (~9.5B parameters)
 ```

@@ -359,7 +359,7 @@ Core methods: `to(type)`, `pow(exp)`, `mean(axis)`, `rsqrt()`, `sin()`, `cos()`,
 
 | Model | Docs | Status | Notes |
 |-------|------|--------|-------|
-| minicpm_sala | docs/minicpm-sala/ | Phase 4 complete (2026-03-15) | 9.5B hybrid: 8 sparse + 24 linear. FP32 + INT4 semantic tests pass on GPU. 5.3 tok/s FP32, 15.5 tok/s INT4. Bugs fixed: triple dispatch allowlist (P18), QK norm weight shape [128] not [4096] (P19). |
+| minicpm_sala | docs/minicpm-sala/ | Phase 5 complete (2026-03-15) | 9.5B hybrid: 8 sparse + 24 linear. E2E pass: FP32 (5.3 tok/s), INT4_ASYM (15.5 tok/s), INT4_SYM (16.4 tok/s), zero-copy, GPU. All coherent output. |
 
 ---
 
