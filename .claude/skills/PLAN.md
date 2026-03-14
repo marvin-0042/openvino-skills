@@ -8,7 +8,7 @@
 
 ---
 
-## Variables (fill in per-model)
+## Variables (fill in per-model via prompt, NOT in this file)
 
 ```yaml
 workspace_root: "/c/yueshen/openvino-poc-minicpm-sala"   # Parent dir (CLAUDE.md, memory.md live here)
@@ -18,6 +18,55 @@ model_name: "<n>"                                          # Short name (e.g., m
 model_dir: "<path to HuggingFace model directory>"         # Weights + config.json + modeling_*.py
 reference_materials: "<optional: paper PDF, blog URL, or 'none'>"
 ```
+
+---
+
+## Git Commit Checkpoints
+
+Two repos, two concerns. Commit at every checkpoint marked below.
+
+### Code commits (in engine repo)
+```bash
+cd <engine_root>
+git add <changed source/test files only>
+git commit -m "[WIP] <model_name>: <description>"
+# Never commit build outputs, binaries, or data files
+# Don't push until Phase 5 E2E passes
+```
+
+### Doc commits (in workspace repo)
+```bash
+cd <workspace_root>
+git add docs/<model_name>/*.md memory.md CLAUDE.md
+git commit -m "[WIP] <model_name>: <description>"
+```
+
+### Commit timeline across all phases:
+
+| Phase | When | Repo | Commit Message Pattern |
+|-------|------|------|----------------------|
+| 0 | memory.md + CLAUDE.md created/updated | Doc | `Phase 0: framework analysis` |
+| 1 | analysis.md created | Doc | `<model>: Phase 1 analysis` |
+| 2 | design.md created | Doc | `<model>: Phase 2 design` |
+| 3 | header compiles | Code | `<model>: header with config and declarations` |
+| 3 | each layer class compiles | Code | `<model>: <LayerName> implementation` |
+| 3 | dispatch integration | Code | `<model>: registration and dispatch` |
+| 3 | full build zero errors | Code | `<model>: compiles clean, untested` |
+| 3 | each bug fix | Code | `<model>: fix <description>` |
+| 3 | before trying different approach | Code | `<model>: checkpoint before alt approach` |
+| 3 | pitfalls discovered | Doc | `<model>: Phase 3 pitfalls` |
+| 4 | test files created | Code | `<model>: ULT test scaffolding` |
+| 4 | each test layer passes | Code | `<model>: ULT Layer N passes` |
+| 4 | each bug fix | Code | `<model>: fix <description>` |
+| 4 | test_plan.md written | Doc | `<model>: Phase 4 test results` |
+| 5 | FP32 E2E passes | Code | `<model>: E2E FP32 works` |
+| 5 | INT4 E2E passes | Code | `<model>: E2E INT4 works` |
+| 5 | all E2E passes | Code | `<model>: Phase 5 complete — functional` |
+| 5 | **PUSH POINT** | Code | `git push origin <branch>` |
+| 5 | E2E results documented | Doc | `<model>: Phase 5 E2E results` |
+| 6+ | each optimization attempt | Code | `<model>: optimize <description>` |
+| 6+ | revert failed optimization | Code | `<model>: revert <description>` |
+| 6+ | perf results | Doc | `<model>: perf results` |
 
 ---
 
@@ -41,10 +90,15 @@ RULES:
 1. Confirm file exists before editing. Wrong path → ASK me.
 2. After context compaction → re-read memory.md first. Do NOT recreate existing files.
 3. Diff-style edits only. Never rewrite entire files.
-4. [WIP] commit after each meaningful change. Don't push.
-5. Only commit source/test files. Never binaries or build outputs.
+4. [WIP] commit after each meaningful change. Don't push until Phase 5 E2E passes.
+5. Only commit source/test files to engine repo. Never binaries or build outputs.
 6. Save analysis/design/plans to docs/<model_name>/*.md and link from memory.md.
 7. When unsure → ASK.
+
+GIT (two repos):
+- Code: cd <engine_root> && git add/commit (source + test files only)
+- Docs: cd <workspace_root> && git add/commit (*.md files)
+- See "Git Commit Checkpoints" section in PLAN.md for full timeline
 ```
 
 ---
@@ -76,7 +130,11 @@ Inventory all available ops and layers (list every function/class with signature
 OUTPUT:
 - Create/update <workspace_root>/memory.md
 - Create/update <workspace_root>/CLAUDE.md
-- [WIP] commit
+
+GIT COMMITS:
+  cd <workspace_root>
+  git add memory.md CLAUDE.md
+  git commit -m "[WIP] Phase 0: framework analysis"
 ```
 
 ---
@@ -126,9 +184,14 @@ Read: SKILL.md L1 §1.3 (model decomposition) + memory.md (framework components)
    - Needs modification → describe what changes
    - Completely new → describe algorithm and pseudocode
 
-OUTPUT: Create <workspace_root>/docs/<model_name>/analysis.md
-Update memory.md: add to Model Index with "Phase 1 complete"
-[WIP] commit
+OUTPUT:
+  Create <workspace_root>/docs/<model_name>/analysis.md
+  Update memory.md: add to Model Index with "Phase 1 complete"
+
+GIT COMMITS:
+  cd <workspace_root>
+  git add docs/<model_name>/analysis.md memory.md
+  git commit -m "[WIP] <model_name>: Phase 1 analysis"
 ```
 
 ---
@@ -174,7 +237,7 @@ Component dependencies:
 ## Critical Path Pseudocode
 
 For each class, write pseudocode using ACTUAL framework API from memory.md:
-- ctx().weight() calls with exact weight name patterns from analysis.md
+- Weight registration calls with exact weight name patterns from analysis.md
 - Op calls with actual function signatures from memory.md
 - State variable creation and sink registration
 - Residual connections, scaling, gating
@@ -182,9 +245,14 @@ For each class, write pseudocode using ACTUAL framework API from memory.md:
 
 This pseudocode is the SPEC. Phase 3 implements it directly.
 
-OUTPUT: Create <workspace_root>/docs/<model_name>/design.md
-Update memory.md status.
-[WIP] commit
+OUTPUT:
+  Create <workspace_root>/docs/<model_name>/design.md
+  Update memory.md status.
+
+GIT COMMITS:
+  cd <workspace_root>
+  git add docs/<model_name>/design.md memory.md
+  git commit -m "[WIP] <model_name>: Phase 2 design"
 ```
 
 ---
@@ -199,35 +267,48 @@ Read: docs/<model_name>/design.md (this is your spec) + memory.md (patterns, pit
 Follow dependency graph from design.md:
 
 1. Header file: config struct + class declarations
-   [WIP] commit
+   GIT: cd <engine_root> && git add <new .hpp> && git commit -m "[WIP] <model_name>: header with config and declarations"
 
 2. Config parsing: framework recognizes new architecture string
    (find how existing models are recognized per memory.md Flow 1)
-   [WIP] commit
+   GIT: cd <engine_root> && git add <changed files> && git commit -m "[WIP] <model_name>: config parsing"
 
 3. Each layer class bottom-up (translate pseudocode from design.md):
-   - Attention (each type if hybrid) → [WIP] commit
-   - MLP → [WIP] commit
-   - DecoderLayer (with dispatch + residual) → [WIP] commit
-   - Full model (embed + layers + norm + head) → [WIP] commit
+   - Attention (each type if hybrid)
+     GIT: git commit -m "[WIP] <model_name>: <AttentionType> attention"
+   - MLP
+     GIT: git commit -m "[WIP] <model_name>: MLP"
+   - DecoderLayer (with dispatch + residual)
+     GIT: git commit -m "[WIP] <model_name>: decoder layer"
+   - Full model (embed + layers + norm + head)
+     GIT: git commit -m "[WIP] <model_name>: full model assembly"
 
 4. Builder registration (match EXACT pattern from memory.md Flow 4)
-   [WIP] commit
+   + Weight loader / dispatch integration (if memory.md notes separate dispatch in Flow 2)
+   GIT: git commit -m "[WIP] <model_name>: registration and dispatch"
 
-5. Build system integration (add new .cpp to CMake)
-   [WIP] commit
+5. Build system integration (CMake re-run if GLOB_RECURSE — see pitfall P15)
+   GIT: git commit -m "[WIP] <model_name>: build system" (if CMake changes needed)
 
-6. Weight loader integration (if memory.md notes separate dispatch in Flow 2)
-   [WIP] commit
+6. Build verification: run build command from CLAUDE.md
+   Fix all errors.
+   GIT: git commit -m "[WIP] <model_name>: fix <description>" AFTER EACH FIX
+   GIT: git commit -m "[WIP] <model_name>: checkpoint before alt approach" BEFORE TRYING DIFFERENT APPROACH
 
-7. Build verification: run build command from CLAUDE.md
-   Fix all errors. [WIP] commit each fix.
-   Append new pitfalls to memory.md.
+7. After full build passes with zero errors:
+   GIT: cd <engine_root> && git add -A ':!*.exe' ':!*.obj' ':!*.dll' ':!*.lib' ':!*.pdb' ':!build/'
+        git commit -m "[WIP] <model_name>: compiles clean, untested"
+
+8. Update memory.md with any new pitfalls discovered:
+   GIT: cd <workspace_root> && git add memory.md docs/<model_name>/design.md
+        git commit -m "[WIP] <model_name>: Phase 3 pitfalls and design updates"
 
 RULES:
 - design.md is the spec. Code must match spec.
 - If spec has an error, update design.md FIRST, then fix code.
 - Confirm every file exists before editing.
+- Commit after EACH meaningful change — not just at the end.
+- Don't push until Phase 5 E2E passes.
 ```
 
 ---
@@ -249,6 +330,8 @@ CHECK:
 - Values not all zero or all same value
 - No missing weight warnings during build
 
+GIT: cd <engine_root> && git commit -m "[WIP] <model_name>: ULT Layer 1 — graph structure OK"
+
 ## Layer 2 — Semantic Verification
 
 Run full model with FP32 (NO quantization) on known prompts:
@@ -260,6 +343,8 @@ THEN run with INT4 asymmetric quantization:
 - Same prompts → output should still be coherent (maybe different words)
 - If INT4 output is garbage but FP32 is fine → quantization integration bug
 
+GIT: cd <engine_root> && git commit -m "[WIP] <model_name>: ULT Layer 2 — semantic OK"
+
 ## Layer 3 — Onion-Peeling Shape/Connectivity
 
 For each layer (embedding → norm → attention → MLP → decoder → model):
@@ -269,16 +354,25 @@ For each layer (embedding → norm → attention → MLP → decoder → model):
 - Verify: weights loaded (check for missing weight errors)
 - Verify: no NaN/Inf (if NaN here but previous layer was fine → bug is HERE)
 
+GIT: git commit -m "[WIP] <model_name>: fix <layer> <description>" AFTER EACH FIX
+GIT: git commit -m "[WIP] <model_name>: ULT Layer 3 — onion-peel OK" WHEN PASSES
+
 ## Layer 4 — Cross-Precision Comparison
 
 Run same prompt with FP32 and INT4.
 Compare top-1 token at each position for first 10 tokens.
 They should mostly agree. Large divergence early → quantization issue.
 
+GIT: cd <engine_root> && git commit -m "[WIP] <model_name>: ULT Layer 4 — cross-precision OK"
+
 ## Output
 Create <workspace_root>/docs/<model_name>/test_plan.md with test strategy and results.
-[WIP] commit test files.
 Update memory.md with any pitfalls discovered.
+
+GIT COMMITS (doc repo):
+  cd <workspace_root>
+  git add docs/<model_name>/test_plan.md memory.md
+  git commit -m "[WIP] <model_name>: Phase 4 test plan and results"
 ```
 
 ---
@@ -296,25 +390,42 @@ TEST SEQUENCE (fix each before proceeding):
 
 a. FP32, no quantization, short prompt:
    → Expected: coherent text, no crashes
+   GIT: cd <engine_root> && git commit -m "[WIP] <model_name>: E2E FP32 works"
 
 b. INT4 asymmetric quantization:
    → Expected: coherent, quality comparable to FP32
+   GIT: git commit -m "[WIP] <model_name>: E2E INT4_ASYM works"
 
 c. INT4 symmetric quantization:
    → Expected: coherent
+   GIT: git commit -m "[WIP] <model_name>: E2E INT4_SYM works"
 
 d. Verify zero-copy / mmap mode works
+   GIT: git commit -m "[WIP] <model_name>: E2E zero-copy works"
 
 e. Verify GPU execution works
+   GIT: git commit -m "[WIP] <model_name>: E2E GPU works"
+
+After ALL tests pass:
+   GIT: cd <engine_root>
+        git commit -m "[WIP] <model_name>: Phase 5 complete — functional and tested"
+        git push origin <branch>    ← THIS IS THE PUSH POINT
 
 DEBUG (if failures):
 - "Unsupported architecture" → registration issue (memory.md Flow 4)
 - Crash during inference → verbose logging, check which op fails
 - Garbage output → run Phase 4 Layer 3 onion-peeling to find divergence
 - See SKILL.md L2 §2.6 for comprehensive patterns
+- GIT: git commit -m "[WIP] <model_name>: fix <description>" AFTER EACH FIX
 
 Create: tests/e2e/<model_name>_e2e_test.sh
-[WIP] commit.
+GIT: git commit -m "[WIP] <model_name>: E2E test script"
+
+GIT COMMITS (doc repo):
+  cd <workspace_root>
+  git add docs/<model_name>/test_plan.md memory.md
+  git commit -m "[WIP] <model_name>: Phase 5 E2E results"
+  git push origin claude-code-skills
 ```
 
 ---
@@ -337,6 +448,9 @@ Configs:
 
 Capture: TTFT, TPOT, throughput, load time
 Document in docs/<model_name>/perf.md
+
+GIT: cd <engine_root> && git commit after each benchmark script change
+GIT: cd <workspace_root> && git add docs/<model_name>/perf.md && git commit -m "[WIP] <model_name>: perf benchmarks"
 ```
 
 ### Phase 7 (Future): Performance ULT & Fusion Exploration
@@ -345,12 +459,18 @@ Document in docs/<model_name>/perf.md
 Identify adjacent ops that could be fused.
 Measure overhead of separate execution.
 Document fusion opportunities in docs/<model_name>/perf.md
+
+GIT: commit each measurement and finding
 ```
 
 ### Phase 8 (Future): Performance Profiling & Optimization
 
 ```
 Per-kernel GPU profiling → hotspot analysis → implement fusions → benchmark.
+
+GIT: commit each optimization attempt
+GIT: commit BEFORE reverting a failed optimization
+GIT: git commit -m "[WIP] <model_name>: revert <description>" after reverting
 ```
 
 ### Phase 9 (Future): Accuracy Validation
@@ -358,6 +478,8 @@ Per-kernel GPU profiling → hotspot analysis → implement fusions → benchmar
 ```
 Perplexity on standard datasets. Compare FP32/FP16/INT8/INT4.
 Document in docs/<model_name>/accuracy.md
+
+GIT: cd <workspace_root> && git add docs/<model_name>/accuracy.md && git commit
 ```
 
 ---
@@ -389,7 +511,7 @@ TASK: Incremental re-analysis after repo update.
    - Update corresponding sections in memory.md
    - Mark updated sections with date and what changed
 
-[WIP] commit updated memory.md
+GIT: cd <workspace_root> && git add memory.md && git commit -m "[WIP] repo update: re-analyzed flows N,N"
 ```
 
 ---
@@ -416,6 +538,9 @@ Phase 3: Test
   - Regression: all existing model tests pass
 
 Save docs under docs/features/<feature_name>/ with same structure.
+
+GIT: Same two-repo pattern — code commits to engine repo, docs to workspace repo.
+     Commit after each implementation step, each test pass, each bug fix.
 ```
 
 ---
