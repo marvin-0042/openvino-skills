@@ -1,4 +1,4 @@
-# MiniCPM-SALA: Phase 4 ULT Test Results
+# MiniCPM-SALA: Phase 4-5 Test Results
 *Date: 2026-03-15*
 
 ---
@@ -20,7 +20,7 @@
 | "The capital of France is" | `<think> We are given a straightforward question: "The capital of France is"` | PASS — coherent reasoning |
 | "2 + 2 =" | Ran successfully, model entered `<think>` mode | PASS — no crash/garbage |
 
-**Performance (FP32, GPU):**
+**Performance (FP32, GPU, 14-token input, 100 output):**
 - TTFT: 479 ms
 - TPOT: 189 ms/token
 - Throughput: 5.3 tokens/s
@@ -31,7 +31,7 @@
 |--------|--------|---------|
 | "The capital of France is" | `<think> We are given a simple question: "The capital of France is" This is` | PASS — coherent reasoning |
 
-**Performance (INT4_ASYM, GPU):**
+**Performance (INT4_ASYM, GPU, 14-token input, 100 output):**
 - TTFT: 350 ms
 - TPOT: 64 ms/token
 - Throughput: 15.5 tokens/s
@@ -91,13 +91,22 @@ Both FP32 and INT4 produce coherent `<think>` reasoning about the same prompt. T
 ### Test e — GPU execution
 **Status: PASS** — All tests above ran on GPU device.
 
-### Performance Summary
+### Performance Summary — Short Context
 
 | Mode | TTFT (ms) | TPOT (ms/tok) | Throughput (tok/s) | Quant Coverage |
 |------|-----------|---------------|-------------------|----------------|
 | FP32 | 479 | 189 | 5.3 | 0% |
 | INT4_ASYM | 350 | 64 | 15.5 | 65.3% |
 | INT4_SYM | 318 | 61 | 16.4 | 65.3% |
+
+### Performance — Long Context (INT4_SYM, GPU, warmup=1)
+
+| Input Tokens | Output Tokens | TTFT (ms) | TPOT (ms/tok) | Throughput (tok/s) |
+|-------------|---------------|-----------|---------------|-------------------|
+| 14 | 100 | 271 | 63 | 16.0 |
+| 3520 (~4K) | 200 | 57,866 | 748 | 1.34 |
+
+**Known performance issue:** 4K-input TTFT is ~214x slower than short input. Root cause: TensorIterator processes prefill sequentially (one timestep at a time) for all 24 lightning layers. At 3520 tokens, that's 3520 sequential steps × 24 layers. This is correct behavior but extremely slow — chunk-parallel prefill for linear attention is needed for practical long-context performance. This is a Phase 8 optimization target, not a correctness bug.
 
 ---
 
@@ -109,4 +118,5 @@ OV_GENAI_USE_MODELING_API=1
 OV_GENAI_USE_ZERO_COPY=1
 Build: RelWithDebInfo
 Model: MiniCPM-SALA (~9.5B parameters)
+Warmup: 1 iteration (absorbs GPU graph compilation)
 ```

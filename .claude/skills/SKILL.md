@@ -83,6 +83,7 @@ The **reasoning** tells you what to think about once you find it.
 - Automatic (static init) or manual (explicit map population)?
 - Can registration be lost? (C++ linker can strip unreferenced static initializers)
 - ONE registration point or MULTIPLE? (config parser + graph builder + weight loader may each have own)
+- How many GATES exist before the dispatch? (some frameworks have an outer routing allowlist that must ALSO include the new model before it reaches the dispatch — P18)
 - How to verify it worked?
 
 #### Flow 5: Execution
@@ -121,6 +122,7 @@ have different weights (different projections, different norms).
 | LayerNorm | weight + bias [hidden_size] | `elementwise_affine` flag |
 | Pre-norm | Norm BEFORE attn/MLP | Most modern models |
 | Residual accumulation | Norm takes (hidden, residual) pair | Separate residual stream |
+| Per-head norm | weight shape [head_dim] not [hidden_size] | Applied AFTER reshape to heads, not before (P19) |
 
 **Critical:** `x * w` vs `x * (1+w)` — invisible in diagrams, causes totally wrong output.
 Check: if weights are near 0 → additive (1+w) variant. If near 1 → multiplicative (w) variant.
@@ -228,6 +230,15 @@ When adding a new inference capability (not just a new model):
 - Which existing components are reused / wrapped / replaced
 - Critical path through implementation
 
+**When the target model has no close reference in the framework:**
+If no existing model shares the same attention/state mechanism:
+1. The paper's equations become the PRIMARY spec (not reference code)
+2. Design pseudocode must be derived from math, not pattern-matched
+3. Identify the MINIMAL new op needed — what is the irreducible kernel?
+4. Build and test that new op FIRST (standalone, before the full model)
+5. Then compose the model around it using existing components for everything else
+6. Expect more Phase 4 bugs — there's no reference to diff against
+
 ### 1.7 Accuracy Testing Without Python Reference
 
 When you can't easily run the Python reference (missing dependencies, different
@@ -242,7 +253,8 @@ quantization, etc.), use this layered strategy:
 - Check: value distribution is reasonable (not all same value)
 This catches: wrong connections, missing ops, shape mismatches
 
-**Layer 2 — Semantic verification (no Python needed):**
+**Layer 2 — Semantic verification (RECOMMENDED STARTING POINT — no Python needed):**
+- Start here in practice — if E2E works, Layer 1 is implicitly verified
 - Run full model with FP32 (no quantization) on known prompts:
   - "The capital of France is" → expect "Paris" in top-k
   - "2 + 2 =" → expect "4" in top-k
@@ -347,7 +359,7 @@ Inventory ALL available operations and layers
 ```
 Search for: register, factory, builder, dispatch
 Find the map: {architecture_string → builder_function}
-Check for MULTIPLE registration points
+Check for MULTIPLE registration points AND outer gates/allowlists
 ```
 
 **Step 5: Find execution entry point**
@@ -370,6 +382,9 @@ Note consistent patterns (= conventions) and differing patterns (= model-specifi
 ```markdown
 - [ ] Read config.json: every field, type, value
 - [ ] Read weight manifest: every unique pattern with shapes, grouped by component
+- [ ] **VERIFY weight shapes from actual .safetensors binary header** (8-byte header_size + JSON
+      metadata), NOT from Python source annotations — Python constructors may use different
+      values than what's serialized (P19)
 - [ ] Read Python modeling code: decompose attention, norm, PE, MLP, special features
 - [ ] Trace imports into transformers/: base class, cache, mask utils, activations
 - [ ] Read paper/blog (if available): extract equations, design rationale
@@ -381,8 +396,9 @@ Note consistent patterns (= conventions) and differing patterns (= model-specifi
 
 ```markdown
 - [ ] Config struct: all fields, C++ types, defaults
+- [ ] Config parsing: standard fields via ModelConfig, or from_json_file() for custom fields (P16)
 - [ ] Class hierarchy: constructors, forward signatures, shapes
-- [ ] Weight mapping: name → class → shape → usage
+- [ ] Weight mapping: name → class → shape → usage (verified from safetensors, not Python)
 - [ ] State management plan: variables, shapes, lifecycle
 - [ ] Dependency graph: build order, test order
 - [ ] Critical path pseudocode: using actual framework API from memory.md
@@ -393,23 +409,27 @@ Note consistent patterns (= conventions) and differing patterns (= model-specifi
 
 ```markdown
 - [ ] Header: config struct + class declarations
-- [ ] Config parsing: framework recognizes new architecture
+- [ ] Config parsing: for custom fields (mixer_types, scaling), use from_json_file() —
+      ModelConfig only has standard fields (P16)
 - [ ] Each layer class (bottom-up per dependency graph)
 - [ ] Full model assembly
-- [ ] Builder registration (match pattern from memory.md exactly)
-- [ ] Build system integration
-- [ ] Weight loader integration (if separate dispatch exists per memory.md)
+- [ ] Registration — THREE places if using safetensors_modeling path (P18):
+      a. Outer allowlist (model_type check ~line 994)
+      b. Inner dispatch branch (builder call ~line 564)
+      c. ModelBuilder registry (optional for complex models)
+- [ ] CMake re-run: `cmake ..` in build dir after adding new .cpp files
+      (GLOB_RECURSE caches at configure time — P15)
 - [ ] Build with zero errors
-- [ ] All committed with [WIP]
+- [ ] All committed with [WIP] per PLAN.md git checkpoint timeline
 ```
 
 ### 2.5 Testing Checklist
 
 ```markdown
 ## ULT — Accuracy (no Python reference needed)
-- [ ] Graph structure: build, compile, run dummy input → finite output, correct shape
-- [ ] Semantic: known prompts → reasonable top-k tokens (FP32 first, then INT4)
-- [ ] Onion-peeling: each layer subgraph → correct shape, no NaN, weights loaded
+- [ ] Semantic (START HERE): known prompts → reasonable output (FP32 first, then INT4)
+      If E2E works, graph structure is implicitly verified
+- [ ] Onion-peeling (if semantic fails): each layer subgraph → correct shape, no NaN, weights loaded
 - [ ] Cross-precision: FP32 vs INT4 top-1 agreement on short sequences
 
 ## E2E
@@ -426,24 +446,52 @@ Note consistent patterns (= conventions) and differing patterns (= model-specifi
 - Match exact registration pattern from reference models in memory.md
 - Static initializers can be stripped — is the object file included in build?
 - Multiple registration points that all need updating?
+- New .cpp not picked up? → cmake re-run needed (GLOB_RECURSE — P15)
+
+**"Unsupported model architecture" at runtime (model compiles fine):**
+- TRIPLE dispatch check (P18): outer allowlist + inner dispatch + ModelBuilder registry
+- All three must have the new model. Missing the outer allowlist is the most common mistake.
+- Check `model_type` string matches exactly between config.json, outer gate, and inner dispatch
+
+**Shape mismatch during graph validation:**
+- Weight shape assumptions wrong — ALWAYS verify from safetensors header, not Python (P19)
+- Per-head norms (q_norm, k_norm) may have weight [head_dim], not [hidden_size] — apply AFTER reshape
+- Check: is the norm applied on flat [B,S,hidden] or reshaped [B,S,H,D]?
 
 **Loads but outputs garbage:**
 - Shape check: print shapes at every layer
 - Norm variant: `x*w` vs `x*(1+w)` — check weight magnitudes
 - Missing residual connection = garbage after few layers
 - Wrong RoPE theta or variant
-- Missing scaling factors
+- Missing scaling factors (MuP: embed, residual, lm_head — miss ANY one → garbage)
+- HyPE direction: which layers get RoPE vs NoPE — swapping is catastrophic
+
+**Namespace errors in model code:**
+- `ops::nn::sigmoid()` not `nn::sigmoid()` — nn is nested under ops (P14)
+- `ov::opset13::Assign` needs `<openvino/opsets/opset13.hpp>` — catch-all ops.hpp doesn't cover it (P17)
 
 **Works on CPU, crashes on GPU:**
 - Data type mismatch
 - Memory layout expectations differ per device
 
+**Long-context performance cliff:**
+- TensorIterator-based recurrence processes prefill sequentially (one timestep at a time)
+- At 4K tokens with 24 linear layers = 4K × 24 sequential steps → very slow TTFT
+- This is correct behavior but needs chunk-parallel optimization for practical use
+- Performance issue, not correctness bug — address in Phase 8
+
 ### 2.7 Git Protocol
 
 ```
+Two repos:
+- Code (engine repo): cd <engine_root> && git add/commit
+- Docs (workspace repo): cd <workspace_root> && git add/commit
+
+Rules:
 - [WIP] commit after each meaningful change
-- Commit after each bug fix attempt (even if it fails)
+- Commit after each bug fix attempt (even if it doesn't work)
 - Commit before trying different approach
-- Only source and test files — never binaries or build outputs
-- Don't push until told to
+- Only source and test files to engine repo — never binaries or build outputs
+- Don't push code until Phase 5 E2E passes
+- See PLAN.md "Git Commit Checkpoints" for full timeline with exact commit messages
 ```
