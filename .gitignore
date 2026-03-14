@@ -9,3 +9,9 @@ profile/
 *.ilk
 *.exp
 build/
+final-CLAUDE-template.md
+final-PLAN.md
+final-SKILL.md
+final-memory-template.md
+modelprint_0_before_la_fusion.cpp
+README.txt
