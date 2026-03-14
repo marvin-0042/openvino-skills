@@ -1,0 +1,11 @@
+openvino-new-arch/
+transformers/
+profile/
+*.exe
+*.obj
+*.dll
+*.lib
+*.pdb
+*.ilk
+*.exp
+build/
